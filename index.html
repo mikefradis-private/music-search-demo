@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music search – MetaBrainz prototype</title>
+<style>
+  :root{--gold:#B5964D;--soft-gold:#F5F0E0;--strong:#111;--text:#1A1A1A;--muted:#5B5B65;--base:#fff;--alt:#F5F5F7;--soft:#FAFAFB;--border:#E0E0E5;--border-strong:#CFCFD6;--error:#B42318;--error-soft:#FEECEC;--ring:0 0 0 3px rgba(181,150,77,.28)}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.4 Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text);background:var(--soft)}
+  h1{font:400 32px/1.2 "DM Serif Display",Georgia,serif;margin:0;color:var(--strong)}
+  h2{font-size:20px;line-height:1.25;margin:32px 0 4px}
+  a{color:inherit}
+  :focus-visible{outline:none;box-shadow:var(--ring)}
+  .app{display:grid;grid-template-columns:minmax(0,1fr) 400px;min-height:100vh}
+  main{padding:24px;max-width:1000px;width:100%;margin:0 auto}
+  aside{border-left:1px solid var(--border);background:var(--base);padding:16px;height:100vh;position:sticky;top:0;overflow:auto}
+  form{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:16px 0}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .grow{flex:1;min-width:200px}
+  input,select{width:100%;height:40px;border:1px solid var(--border-strong);border-radius:8px;padding:0 12px;font:inherit;background:var(--base)}
+  button{height:44px;border-radius:8px;border:1px solid var(--gold);background:var(--gold);color:#fff;font:600 14px inherit;font-family:inherit;padding:0 24px;cursor:pointer}
+  .meta{font-size:12px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;margin-top:12px}
+  .card{display:block;background:var(--base);border:1px solid var(--border);border-radius:8px;padding:12px;text-decoration:none;box-shadow:0 1px 2px rgba(17,17,17,.06)}
+  a.card:hover,.row[href]:hover{border-color:var(--gold)}
+  .art{aspect-ratio:1;width:100%;background:var(--alt);border-radius:4px;display:grid;place-items:center;overflow:hidden;color:var(--muted);font-size:24px;position:relative;margin-bottom:8px}
+  .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .row{display:flex;gap:12px;align-items:center;background:var(--base);border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin-top:8px;text-decoration:none;min-height:56px}
+  .row .art{width:48px;flex:none;margin:0;font-size:16px}
+  .row .main{flex:1;min-width:0}
+  .title{font-weight:600}
+  .chip{display:inline-block;background:var(--alt);border-radius:4px;padding:2px 8px;font-size:12px;margin:8px 4px 0 0}
+  .error{background:var(--error-soft);color:var(--error);border-radius:8px;padding:12px 16px;margin-top:12px}
+  .hero{display:flex;gap:24px;flex-wrap:wrap;margin-top:8px}
+  .hero .art{width:200px}
+  details{border:1px solid var(--border);border-radius:8px;margin-top:8px}
+  summary{cursor:pointer;padding:8px 12px;word-break:break-all;font-size:12px}
+  pre{margin:0;padding:12px;background:var(--alt);font-size:11px;overflow:auto;max-height:360px}
+  #api>summary{font-size:14px;font-weight:600;padding:12px;word-break:normal}
+  input,select{font-size:16px}
+  body{overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
+  @media(max-width:900px){
+    .app{display:block}
+    aside{position:static;height:auto;border-left:0;border-top:1px solid var(--border)}
+    main{padding:16px}
+    form{display:grid;grid-template-columns:1fr;gap:12px;align-items:stretch}
+    .grow{min-width:0}
+    input,select{height:44px}
+    button{width:100%}
+    .error button{display:block;margin-top:8px}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .card{padding:8px}
+    .row{padding:12px}
+    a.chip{min-height:44px;line-height:40px}
+    .hero .art{width:100%;max-width:320px;margin:0 auto}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+<main>
+  <h1>Music search</h1>
+  <div class="meta">Prototype. Live data from MusicBrainz, ListenBrainz and Cover Art Archive.</div>
+  <form id="search">
+    <div class="grow"><label for="q">Search</label><input id="q" autocomplete="off" required></div>
+    <div><label for="type">Type</label><select id="type">
+      <option value="artist">Artists</option><option value="release-group">Albums</option><option value="recording">Songs</option>
+    </select></div>
+    <button>Search</button>
+  </form>
+  <div id="status" class="meta" role="status"></div>
+  <div id="view" aria-live="polite"><div class="error">This page's code isn't running, so search won't work. File previews often do this. Open the page in a web browser such as Safari or Chrome, from a web address.</div></div>
+</main>
+<aside>
+  <details id="api"><summary>API calls</summary>
+  <div style="padding:0 12px 12px">
+  <div class="meta">Newest first. Open one to see the raw response. MusicBrainz calls are spaced about 1 second apart to respect its rate limit. Cover images load directly from coverartarchive.org and aren't listed.</div>
+  <div style="margin-top:12px"><label for="token">ListenBrainz token (if a call returns 401: copy it from listenbrainz.org/settings, paste, then Try again)</label><input id="token" type="password" autocomplete="off"></div>
+  <div id="log"></div>
+  </div></details>
+</aside>
+</div>
+<script>
+const MB = 'https://musicbrainz.org/ws/2/';
+const LB = 'https://api.listenbrainz.org/1/';
+const CAA = 'https://coverartarchive.org/';
+const $ = s => document.querySelector(s);
+const view = $('#view');
+const cache = new Map();
+let page = 0;              // bumps on every navigation so stale work is dropped
+let mbQueue = Promise.resolve(), mbLast = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STALE = Symbol('stale');
+
+function logCall(url, status, ms, body) {
+  const d = document.createElement('details');
+  d.innerHTML = `<summary><b>GET</b> ${esc(url)}<br><span class="meta">${esc(status)} · ${esc(ms)}</span></summary><pre></pre>`;
+  const json = JSON.stringify(body, null, 2) ?? '';
+  d.querySelector('pre').textContent = json.length > 30000 ? json.slice(0, 30000) + '\n… (truncated)' : json;
+  $('#log').prepend(d);
+}
+
+async function request(url, headers) {
+  const t = performance.now();
+  let res;
+  try { res = await fetch(url, {headers}); }
+  catch (e) { logCall(url, 'network error', '–', {error: e.message}); throw new Error(`Couldn't reach ${new URL(url).host}.`); }
+  const body = res.status === 204 ? null : await res.json().catch(() => null);
+  logCall(url, res.status, Math.round(performance.now() - t) + ' ms', body);
+  return {res, body};
+}
+
+async function get(url) {
+  if (cache.has(url)) { logCall(url, 'cached', '0 ms', cache.get(url)); return cache.get(url); }
+  const mine = page;
+  const isMB = url.startsWith(MB);
+  const run = async () => {
+    if (mine !== page) throw STALE;
+    const headers = {Accept: 'application/json'};
+    const token = $('#token').value.trim();
+    if (!isMB && token) headers.Authorization = 'Token ' + token;
+    for (let attempt = 0; ; attempt++) {
+      if (isMB) { await sleep(Math.max(0, mbLast + 1100 - Date.now())); mbLast = Date.now(); }
+      // MusicBrainz often answers "busy" (503) or drops the request, so back off and retry.
+      const canRetry = isMB && attempt < 4;
+      let res, body;
+      try { ({res, body} = await request(url, headers)); }
+      catch (e) { if (!canRetry) throw e; }
+      if (mine !== page) throw STALE;
+      if (canRetry && (!res || res.status === 503)) { $('#status').textContent = 'MusicBrainz is busy. Retrying…'; await sleep(1500 * 2 ** attempt); continue; }
+      $('#status').textContent = '';
+      if (!res.ok) throw new Error(`${new URL(url).host} returned ${res.status}${body?.error ? ': ' + (body.error.message || body.error) : ''}`);
+      cache.set(url, body);
+      return body;
+    }
+  };
+  if (!isMB) return run();
+  const p = mbQueue.then(run);
+  mbQueue = p.catch(() => {});
+  return p;
+}
+
+const mb = (path, params = {}) => get(MB + path + '?' + new URLSearchParams({...params, fmt: 'json'}));
+
+// Display helpers
+const credit = ac => (ac || []).map(a => a.name + (a.joinphrase || '')).join('');
+const time = ms => ms ? `${Math.floor(Math.round(ms/1000)/60)}:${String(Math.round(ms/1000)%60).padStart(2,'0')}` : '';
+const year = d => (d || '').slice(0, 4);
+const num = n => n == null ? '' : new Intl.NumberFormat('en', {notation: 'compact'}).format(n);
+const bits = (...a) => a.filter(Boolean).map(esc).join(' · ');
+const art = path => `<div class="art">♪${path ? `<img src="${esc(CAA + path)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</div>`;
+const albumCard = g => `<a class="card" href="#album/${esc(g.id)}">${art(`release-group/${g.id}/front-250`)}<div class="title">${esc(g.title)}</div><div class="meta">${bits(credit(g['artist-credit']), year(g['first-release-date']), g['primary-type'], ...(g['secondary-types'] || []))}</div></a>`;
+const row = (href, title, meta, lead = '', end = '') => `<${href ? `a href="${esc(href)}"` : 'div'} class="row">${lead}<div class="main"><div class="title">${esc(title)}</div><div class="meta">${meta}</div></div><div class="meta">${esc(end)}</div></${href ? 'a' : 'div'}>`;
+const errorBox = e => `<div class="error" role="alert">⚠ ${esc(e.message)} <button type="button" onclick="route()">Try again</button></div>`;
+const heading = (t, source) => `<h2>${esc(t)}</h2><div class="meta">Source: ${esc(source)}</div>`;
+
+// Fill one section; a failure there leaves the rest of the page usable.
+async function section(id, fn) {
+  const mine = page, el = document.getElementById(id);
+  try { const html = await fn(); if (mine === page) { el.classList.remove('meta'); el.innerHTML = html; } }
+  catch (e) { if (e !== STALE && mine === page) el.innerHTML = errorBox(e); }
+}
+
+async function searchView(type, q) {
+  $('#q').value = q; $('#type').value = type;
+  view.innerHTML = '<div id="results" class="meta">Searching…</div>';
+  await section('results', async () => {
+    const data = await mb(type, {query: q, limit: 24});
+    const items = data[type + 's'] || [];
+    if (!items.length) return '<p>No matches. Try a shorter or different spelling.</p>';
+    const head = heading(`${num(data.count)} matches`, 'MusicBrainz search');
+    if (type === 'artist') return head + items.map(a => row(`#artist/${a.id}`, a.name, bits(a.type, a.area?.name, year(a['life-span']?.begin), a.disambiguation))).join('');
+    if (type === 'release-group') return head + `<div class="grid">${items.map(albumCard).join('')}</div>`;
+    return head + items.map(r => {
+      const rel = r.releases?.[0], rg = rel?.['release-group']?.id;
+      return row(rg && `#album/${rg}`, r.title, bits(credit(r['artist-credit']), rel?.title, r.disambiguation), art(rg && `release-group/${rg}/front-250`), time(r.length));
+    }).join('');
+  });
+}
+
+async function artistView(id) {
+  view.innerHTML = '<div id="info" class="meta">Loading artist…</div><div id="top"></div><div id="albums"></div>';
+  section('info', async () => {
+    const a = await mb('artist/' + encodeURIComponent(id), {inc: 'genres+url-rels'});
+    const genres = (a.genres || []).sort((x, y) => y.count - x.count).slice(0, 8);
+    const links = (a.relations || []).filter(r => !r.ended && /^https?:\/\//.test(r.url?.resource)).slice(0, 8);
+    return `<h2>${esc(a.name)}</h2><div class="meta">${bits(a.type, a.area?.name, year(a['life-span']?.begin), a.disambiguation)}</div>
+      ${genres.map(g => `<span class="chip">${esc(g.name)}</span>`).join('')}
+      <div>${links.map(r => `<a class="chip" target="_blank" rel="noopener noreferrer" href="${esc(r.url.resource)}">${esc(r.type)} ↗</a>`).join('')}</div>`;
+  });
+  section('top', async () => {
+    const list = await get(LB + 'popularity/top-recordings-for-artist/' + encodeURIComponent(id));
+    if (!list?.length) return '';
+    return heading('Popular songs', 'ListenBrainz listen counts') + list.slice(0, 10).map(r =>
+      row('', r.recording_name, bits(r.release_name, r.total_listen_count != null && num(r.total_listen_count) + ' listens'),
+        art(r.caa_release_mbid && r.caa_id && `release/${r.caa_release_mbid}/${r.caa_id}-250.jpg`), time(r.length))).join('');
+  });
+  section('albums', async () => {
+    const data = await mb('release-group', {artist: id, type: 'album|ep', 'release-group-status': 'website-default', limit: 100});
+    const groups = (data['release-groups'] || []).sort((a, b) => (a['first-release-date'] || '9').localeCompare(b['first-release-date'] || '9'));
+    if (!groups.length) return '';
+    const studio = groups.filter(g => !g['secondary-types']?.length);
+    const other = groups.filter(g => g['secondary-types']?.length);
+    const block = (t, l) => l.length ? heading(t, 'MusicBrainz') + `<div class="grid">${l.map(albumCard).join('')}</div>` : '';
+    const more = data['release-group-count'] > groups.length ? `<p class="meta">Showing ${groups.length} of ${esc(data['release-group-count'])} releases.</p>` : '';
+    return block('Albums and EPs', studio) + block('Live, compilations and other', other) + more;
+  });
+}
+
+async function albumView(id) {
+  view.innerHTML = '<div id="info" class="meta">Loading album…</div><div id="tracks"></div>';
+  await section('info', async () => {
+    const g = await mb('release-group/' + encodeURIComponent(id), {inc: 'artist-credits+releases+genres'});
+    // A release group is "the album"; a release is one edition. Show the earliest official edition.
+    const releases = (g.releases || []).slice().sort((a, b) => (a.status !== 'Official') - (b.status !== 'Official') || (a.date || '9').localeCompare(b.date || '9'));
+    const rel = releases[0];
+    setTimeout(() => section('tracks', async () => {
+      if (!rel) return '<p>No editions listed for this album.</p>';
+      const r = await mb('release/' + encodeURIComponent(rel.id), {inc: 'recordings+artist-credits'});
+      return heading('Tracks', `MusicBrainz, ${[rel.status, rel.date, rel.country].filter(Boolean).join(' ')} edition (1 of ${releases.length} listed)`) +
+        (r.media || []).map(m => ((r.media.length > 1) ? `<h2>${esc(m.format || 'Disc')} ${esc(m.position)}</h2>` : '') +
+          (m.tracks || []).map(t => row('', `${t.number}. ${t.title}`, bits(credit(t['artist-credit'])), '', time(t.length))).join('')).join('');
+    }));
+    const artist = g['artist-credit']?.[0]?.artist;
+    return `<div class="hero">${art(`release-group/${g.id}/front-500`)}<div><h2>${esc(g.title)}</h2>
+      <div>${artist ? `<a href="#artist/${esc(artist.id)}">${esc(credit(g['artist-credit']))}</a>` : ''}</div>
+      <div class="meta">${bits(g['primary-type'], ...(g['secondary-types'] || []), g['first-release-date'])}</div>
+      ${(g.genres || []).slice(0, 8).map(x => `<span class="chip">${esc(x.name)}</span>`).join('')}</div></div>`;
+  });
+}
+
+async function homeView() {
+  view.innerHTML = '<div id="trend" class="meta">Loading this week\'s most played…</div>';
+  await section('trend', async () => {
+    const data = await get(LB + 'stats/sitewide/artists?range=week&count=12');
+    const list = data?.payload?.artists || [];
+    if (!list.length) return '<p>Search for an artist, album or song.</p>';
+    return heading('Most played this week', 'ListenBrainz sitewide statistics') + list.map(a =>
+      row(a.artist_mbid && `#artist/${a.artist_mbid}`, a.artist_name, bits(num(a.listen_count) + ' listens'))).join('');
+  });
+}
+
+function route() {
+  page++;
+  $('#status').textContent = '';
+  scrollTo(0, 0);
+  const [kind, a, ...rest] = location.hash.slice(1).split('/');
+  try {
+    if (kind === 'search' && ['artist', 'release-group', 'recording'].includes(a)) return searchView(a, decodeURIComponent(rest.join('/')));
+    if (kind === 'artist') return artistView(a);
+    if (kind === 'album') return albumView(a);
+  } catch (e) { /* malformed link: fall through to home */ }
+  return homeView();
+}
+
+$('#search').addEventListener('submit', e => {
+  e.preventDefault();
+  $('#q').blur(); // closes the phone keyboard so results are visible
+  const next = `#search/${$('#type').value}/${encodeURIComponent($('#q').value.trim())}`;
+  if (location.hash === next) route(); else location.hash = next;
+});
+addEventListener('hashchange', route);
+$('#api').open = matchMedia('(min-width: 901px)').matches;
+route();
+</script>
+</body>
+</html>
